@@ -10,6 +10,7 @@ namespace Game.Track
     {
         [SerializeField] private TrackPath track;
         [SerializeField] private int checkpointCount;
+        [SerializeField] private float frontOffset = 1.85f;
 
         private int _hint = -1;
 
@@ -39,8 +40,13 @@ namespace Game.Track
             get
             {
                 if (track == null || track.Count == 0) return 0f;
-                float d = track.GetProgress(transform.position, ref _hint);
-                if (!Started && d > track.TotalLength * 0.5f) d -= track.TotalLength;
+                // Прогресс считается по переднему бамперу: чекпоинт срабатывает, когда кузов касается линии.
+                Vector3 front = transform.position + transform.forward * frontOffset;
+                float d = track.GetProgress(front, ref _hint);
+                // Чекпоинт линии срабатывает чуть раньше, чем бампер пересечёт её. Пока в текущем круге
+                // не пройден ни один чекпоинт, а бампер ещё за линией (стартовая решётка или момент
+                // засчитанного круга), расстояние отрицательное.
+                if (PassedCheckpoints == 0 && d > track.TotalLength - 40f) d -= track.TotalLength;
                 return CompletedLaps * track.TotalLength + d;
             }
         }

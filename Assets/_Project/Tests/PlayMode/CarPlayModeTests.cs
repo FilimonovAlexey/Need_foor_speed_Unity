@@ -1,6 +1,8 @@
 using System.Collections;
 using Game.AI;
 using Game.Car;
+using Game.Core;
+using Game.Race;
 using Game.Track;
 using NUnit.Framework;
 using UnityEngine;
@@ -17,13 +19,21 @@ namespace Game.Tests
         public void TearDown()
         {
             Time.timeScale = 1f;
+            GameSettings.ResetToDefaults();
         }
 
+        // Загружает сцену гонки и дожидается старта: до него машины удерживаются на решётке.
         private static IEnumerator LoadRaceScene()
         {
+            GameSettings.CountdownSeconds = 0.3f;
             SceneManager.LoadScene(RaceScene, LoadSceneMode.Single);
             yield return null;
             yield return null;
+            var race = Object.FindAnyObjectByType<RaceManager>();
+            if (race != null)
+            {
+                while (race.State != RaceState.Racing) yield return null;
+            }
         }
 
         private static WheelColliderCarController GetPlayerCar()

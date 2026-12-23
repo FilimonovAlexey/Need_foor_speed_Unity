@@ -134,17 +134,24 @@ namespace Game.Track
                 return best;
             }
 
+            // Перебираем от подсказки наружу: при равных расстояниях побеждает ближайший по индексу,
+            // поэтому у стартовой линии прогресс не «перескакивает» между концом и началом круга.
             best = Wrap(hint);
-            for (int offset = -window; offset <= window; offset++)
+            bestDistance = float.MaxValue;
+            for (int step = 0; step <= window; step++)
             {
-                int i = Wrap(hint + offset);
-                Vector3 d = points[i] - position;
-                d.y = 0f;
-                float sq = d.sqrMagnitude;
-                if (sq < bestDistance)
+                for (int sign = -1; sign <= 1; sign += 2)
                 {
-                    bestDistance = sq;
-                    best = i;
+                    if (step == 0 && sign == 1) continue;
+                    int i = Wrap(hint + step * sign);
+                    Vector3 d = points[i] - position;
+                    d.y = 0f;
+                    float sq = d.sqrMagnitude;
+                    if (sq < bestDistance)
+                    {
+                        bestDistance = sq;
+                        best = i;
+                    }
                 }
             }
             return best;
@@ -159,8 +166,11 @@ namespace Game.Track
             hint = GetClosestIndex(position, hint);
             Vector3 delta = position - points[hint];
             delta.y = 0f;
-            float along = Vector3.Dot(delta, GetTangent(hint));
-            return distances[hint] + Mathf.Clamp(along, -SegmentLength, SegmentLength);
+            float along = Mathf.Clamp(Vector3.Dot(delta, GetTangent(hint)), -SegmentLength, SegmentLength);
+            // У стартовой линии ближайшей может оказаться первая точка, а точка — чуть позади неё.
+            // Это конец круга, а не начало следующего.
+            if (hint == 0 && along < 0f) return TotalLength + along;
+            return distances[hint] + along;
         }
 
         public int GetIndexAtDistance(float distance)

@@ -1,6 +1,6 @@
 # Источники ассетов и лицензии
 
-Все сторонние ассеты в проекте распространяются под лицензией CC0 1.0 (общественное достояние). Их можно свободно использовать, изменять и публиковать, в том числе в открытом репозитории. Указание авторства не требуется, но приведено ниже.
+Сторонние ассеты в проекте — под лицензией CC0 1.0 (общественное достояние): их можно свободно использовать, изменять и публиковать, в том числе в открытом репозитории. Указание авторства не требуется, но приведено ниже. Исключение — ресурсы TextMeshPro из пакета Unity: шрифт Liberation Sans под SIL OFL 1.1, остальное под Unity Companion License.
 
 Дата загрузки: 23.12.2026.
 
@@ -18,6 +18,7 @@
 | Racing car engine sound loops | domasx2 | https://opengameart.org/content/racing-car-engine-sound-loops | CC0 1.0 | `Assets/_Project/Audio/Engine/Loops` |
 | Car engine start 01 | looneybits | https://opengameart.org/content/car-engine-start-01 | CC0 1.0 | `Assets/_Project/Audio/Engine/Start` |
 | Synthwave (`synth_5.mp3`) | G_P | https://opengameart.org/content/synthwave-1 | CC0 1.0 | `Assets/_Project/Audio/Music` |
+| TextMeshPro Essential Resources: шрифт Liberation Sans, шейдеры и настройки | Unity Technologies | пакет `com.unity.ugui` | SIL OFL 1.1 (шрифт); Unity Companion License (остальное) | `Assets/TextMesh Pro` |
 
 Тексты лицензий наборов Kenney лежат рядом с ассетами в файлах `License.txt`.
 

@@ -1,6 +1,12 @@
+using System;
 using System.IO;
+using System.IO.Compression;
+using System.Text;
+using Object = UnityEngine.Object;
 using Game.Car;
+using Game.Race;
 using Game.Track;
+using Game.UI;
 using Unity.Cinemachine;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -29,6 +35,7 @@ namespace Game.Editor
         public static void BuildAll()
         {
             EnsureFolders();
+            ImportTmpEssentials();
             var input = BuildInputActions();
             var config = BuildDefaultCarConfig();
             var roadMaterial = CreateMaterial("Road", new Color(0.12f, 0.12f, 0.13f), 0.3f);
@@ -36,7 +43,8 @@ namespace Game.Editor
             var lineMaterial = CreateMaterial("StartLine", Color.white, 0.1f);
             var groundMaterial = CreateMaterial("Ground", new Color(0.05f, 0.05f, 0.06f), 0.1f);
             var carPrefab = BuildCarPrefab(config, input);
-            BuildRaceScene(carPrefab, roadMaterial, wallMaterial, lineMaterial, groundMaterial);
+            BuildRaceScene(carPrefab, input, roadMaterial, wallMaterial, lineMaterial, groundMaterial);
+            BuildMenuScene();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("BUILD_ALL_DONE");
@@ -58,6 +66,119 @@ namespace Game.Editor
             string parent = Path.GetDirectoryName(path)?.Replace('\\', '/') ?? "Assets";
             string name = Path.GetFileName(path);
             AssetDatabase.CreateFolder(parent, name);
+        }
+
+        // Шрифты и настройки TextMeshPro лежат в пакете uGUI отдельным архивом — импортируем один раз.
+        private static void ImportTmpEssentials()
+        {
+            if (AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("Assets/TextMesh Pro/Resources/TMP Settings.asset") != null) return;
+
+            string cache = Path.GetFullPath(Path.Combine(Application.dataPath, "../Library/PackageCache"));
+            string package = null;
+            foreach (var directory in Directory.GetDirectories(cache, "com.unity.ugui@*"))
+            {
+                string candidate = Path.Combine(directory, "Package Resources", "TMP Essential Resources.unitypackage");
+                if (File.Exists(candidate)) package = candidate;
+            }
+            if (package == null)
+            {
+                Debug.LogWarning("BUILD_WARN: архив TMP Essential Resources не найден");
+                return;
+            }
+
+            string extracted = Path.GetFullPath(Path.Combine(Application.dataPath, "../Library/TmpEssentials"));
+            ExtractUnityPackage(package, extracted);
+            PlacePackageAssets(extracted, Path.GetFullPath(Path.Combine(Application.dataPath, "..")));
+            AssetDatabase.Refresh();
+            bool ok = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("Assets/TextMesh Pro/Resources/TMP Settings.asset") != null;
+            Debug.Log("BUILD_TMP_IMPORTED ok=" + ok);
+        }
+
+        // Распаковывает .unitypackage (архив tar.gz) и раскладывает ассеты по путям из файлов pathname.
+        private static void ExtractUnityPackage(string archivePath, string destination)
+        {
+            Directory.CreateDirectory(destination);
+            using var fileStream = File.OpenRead(archivePath);
+            using var gzip = new GZipStream(fileStream, CompressionMode.Decompress);
+            var header = new byte[512];
+            var buffer = new byte[8192];
+            while (ReadFully(gzip, header, 512) == 512)
+            {
+                string name = Encoding.UTF8.GetString(header, 0, 100).TrimEnd('\0');
+                if (string.IsNullOrEmpty(name)) break;
+                string sizeText = Encoding.ASCII.GetString(header, 124, 12).Trim('\0', ' ');
+                int size = string.IsNullOrEmpty(sizeText) ? 0 : Convert.ToInt32(sizeText, 8);
+                char type = (char)header[156];
+
+                if (type == '0' || type == '\0')
+                {
+                    string target = Path.Combine(destination, name.Replace('/', Path.DirectorySeparatorChar));
+                    string directory = Path.GetDirectoryName(target);
+                    if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+                    using var output = File.Create(target);
+                    int remaining = size;
+                    while (remaining > 0)
+                    {
+                        int chunk = gzip.Read(buffer, 0, Math.Min(buffer.Length, remaining));
+                        if (chunk <= 0) break;
+                        output.Write(buffer, 0, chunk);
+                        remaining -= chunk;
+                    }
+                }
+                else
+                {
+                    Skip(gzip, size);
+                }
+                Skip(gzip, (512 - (size % 512)) % 512);
+            }
+        }
+
+        // Раскладывает распакованные ассеты по путям из файлов pathname.
+        private static void PlacePackageAssets(string extractedRoot, string projectRoot)
+        {
+            foreach (var directory in Directory.GetDirectories(extractedRoot))
+            {
+                string pathnameFile = Path.Combine(directory, "pathname");
+                if (!File.Exists(pathnameFile)) continue;
+
+                string assetPath = File.ReadAllText(pathnameFile).Trim();
+                string source = Path.Combine(directory, "asset");
+                if (string.IsNullOrEmpty(assetPath) || !File.Exists(source)) continue;
+
+                string target = Path.GetFullPath(Path.Combine(projectRoot, assetPath));
+                if (!target.StartsWith(projectRoot, StringComparison.OrdinalIgnoreCase)) continue;
+
+                string targetDirectory = Path.GetDirectoryName(target);
+                if (!string.IsNullOrEmpty(targetDirectory)) Directory.CreateDirectory(targetDirectory);
+                File.Copy(source, target, true);
+
+                string meta = Path.Combine(directory, "asset.meta");
+                if (File.Exists(meta)) File.Copy(meta, target + ".meta", true);
+            }
+        }
+
+        private static int ReadFully(Stream stream, byte[] buffer, int count)
+        {
+            int total = 0;
+            while (total < count)
+            {
+                int read = stream.Read(buffer, total, count - total);
+                if (read <= 0) break;
+                total += read;
+            }
+            return total;
+        }
+
+        private static void Skip(Stream stream, int count)
+        {
+            var buffer = new byte[4096];
+            int remaining = count;
+            while (remaining > 0)
+            {
+                int read = stream.Read(buffer, 0, Math.Min(buffer.Length, remaining));
+                if (read <= 0) break;
+                remaining -= read;
+            }
         }
 
         private static InputActionAsset BuildInputActions()
@@ -94,6 +215,10 @@ namespace Game.Editor
             var reset = map.AddAction("Reset", InputActionType.Button);
             reset.AddBinding("<Keyboard>/r");
             reset.AddBinding("<Gamepad>/buttonNorth");
+
+            var pause = map.AddAction("Pause", InputActionType.Button);
+            pause.AddBinding("<Keyboard>/escape");
+            pause.AddBinding("<Gamepad>/start");
 
             File.WriteAllText(path, asset.ToJson());
             Object.DestroyImmediate(asset);
@@ -225,6 +350,7 @@ namespace Game.Editor
 
         private static void BuildRaceScene(
             GameObject carPrefab,
+            InputActionAsset inputActions,
             Material roadMaterial,
             Material wallMaterial,
             Material lineMaterial,
@@ -299,11 +425,32 @@ namespace Game.Editor
             cameraObject.transform.position = car.transform.position + car.transform.rotation * new Vector3(0f, 2.6f, -7.5f);
             cameraObject.transform.rotation = car.transform.rotation;
 
+            // Менеджер гонки и интерфейс.
+            var raceObject = new GameObject("Race");
+            var raceManager = raceObject.AddComponent<RaceManager>();
+            var raceSo = new SerializedObject(raceManager);
+            raceSo.FindProperty("actions").objectReferenceValue = inputActions;
+            raceSo.ApplyModifiedPropertiesWithoutUndo();
+            new GameObject("HUD").AddComponent<HudView>();
+
             string scenePath = ScenesFolder + "/Race.unity";
             EditorSceneManager.SaveScene(scene, scenePath);
-            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(scenePath, true) };
 
             Debug.Log($"BUILD_SCENE_DONE path={scenePath} length={track.TotalLength:F0}m points={track.Count} checkpoints={checkpointCount}");
+        }
+
+        private static void BuildMenuScene()
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            new GameObject("MainMenu").AddComponent<MainMenu>();
+            string scenePath = ScenesFolder + "/Menu.unity";
+            EditorSceneManager.SaveScene(scene, scenePath);
+            EditorBuildSettings.scenes = new[]
+            {
+                new EditorBuildSettingsScene(scenePath, true),
+                new EditorBuildSettingsScene(ScenesFolder + "/Race.unity", true)
+            };
+            Debug.Log($"BUILD_MENU_DONE path={scenePath}");
         }
 
         // Контрольные точки трассы (x, z) в метрах до масштабирования. Замкнутый контур против часовой стрелки.
