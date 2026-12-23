@@ -1,0 +1,65 @@
+# Unity: сгенерированные папки
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+
+# Метаданные ассетов игнорируются только вместе с самим ассетом
+!/[Aa]ssets/**/*.meta
+
+# Файлы решений и проектов IDE
+ExportedObj/
+.consulo/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+.vsconfig
+
+# Сгенерированные метафайлы Unity
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+
+# Прочее сгенерированное Unity
+sysinfo.txt
+*.stackdump
+crashlytics-build.properties
+
+# Сборки
+*.apk
+*.aab
+*.app
+
+# Упакованные Addressables
+/[Aa]ssets/[Aa]ddressable[Aa]ssets[Dd]ata/*/*.bin*
+
+# Временные Android-ассеты
+/[Aa]ssets/[Ss]treamingAssets/aa.meta
+/[Aa]ssets/[Ss]treamingAssets/aa/*
+
+# IDE
+.vs/
+.idea/
+.vscode/
+*.sln.DotSettings.user
+
+# Операционная система
+.DS_Store
+Thumbs.db
+Desktop.ini
