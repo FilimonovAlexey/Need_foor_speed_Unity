@@ -41,6 +41,10 @@ sysinfo.txt
 *.stackdump
 crashlytics-build.properties
 
+# Сборки игры
+/Build/
+/Builds/
+
 # Сборки
 *.apk
 *.aab

@@ -45,7 +45,9 @@ namespace Game.Car
 
         private void OnDisable()
         {
-            _map?.Disable();
+            // Карта действий общая для игрока и менеджера гонки (пауза), поэтому не выключаем её:
+            // отключение одного компонента лишало бы ввода остальные.
+            _map = null;
         }
 
         private void Update()

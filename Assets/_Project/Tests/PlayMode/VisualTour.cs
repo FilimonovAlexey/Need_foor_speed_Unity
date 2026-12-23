@@ -38,23 +38,26 @@ namespace Game.Tests
             Directory.CreateDirectory(folder);
 
             GameSettings.Laps = 1;
+            GameSettings.Opponents = 3;
+            GameSettings.Difficulty = 0.6f;
             GameSettings.CountdownSeconds = 0.5f;
             SceneManager.LoadScene("Race", LoadSceneMode.Single);
             yield return null;
             yield return null;
 
             var race = Object.FindAnyObjectByType<RaceManager>();
-            var car = Object.FindAnyObjectByType<WheelColliderCarController>();
             var track = Object.FindAnyObjectByType<TrackPath>();
             var camera = Camera.main;
             Assert.That(race, Is.Not.Null);
-            Assert.That(car, Is.Not.Null);
+            Assert.That(race.Player, Is.Not.Null, "В гонке нет игрока");
             Assert.That(track, Is.Not.Null);
             Assert.That(camera, Is.Not.Null);
 
             yield return new WaitUntil(() => race.State == RaceState.Racing);
-            car.GetComponent<CarInput>().enabled = false;
-            var driver = car.gameObject.AddComponent<AutopilotDriver>();
+            // Игроком управляет автопилот: машину берём из менеджера гонки, поиск мог вернуть соперника.
+            var player = race.Player;
+            player.Input.enabled = false;
+            var driver = player.Tracker.gameObject.AddComponent<AutopilotDriver>();
             driver.SetTrack(track);
 
             float[] fractions = { 0.05f, 0.25f, 0.45f, 0.65f, 0.85f };
@@ -81,7 +84,19 @@ namespace Game.Tests
                 yield return null;
             }
             Time.timeScale = 1f;
-            yield return null;
+            // Ждём финиша соперников, чтобы в таблице были их времена (но не дольше 10 с).
+            float wait = 0f;
+            while (wait < 10f)
+            {
+                bool allFinished = true;
+                foreach (var racer in race.Racers)
+                {
+                    if (!racer.Finished) allFinished = false;
+                }
+                if (allFinished) break;
+                wait += Time.deltaTime;
+                yield return null;
+            }
             yield return null;
             string results = Path.Combine(folder, $"{prefix}_results.png");
             Capture(camera, results);

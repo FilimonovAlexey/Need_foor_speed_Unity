@@ -26,6 +26,7 @@ namespace Game.Tests
 
         private static IEnumerator LoadScene(string sceneName)
         {
+            GameSettings.Opponents = 0;
             SceneManager.LoadScene(sceneName, LoadSceneMode.Single);
             yield return null;
             yield return null;

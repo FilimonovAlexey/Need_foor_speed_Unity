@@ -25,6 +25,7 @@ namespace Game.Tests
         // Загружает сцену гонки и дожидается старта: до него машины удерживаются на решётке.
         private static IEnumerator LoadRaceScene()
         {
+            GameSettings.Opponents = 0;
             GameSettings.CountdownSeconds = 0.3f;
             SceneManager.LoadScene(RaceScene, LoadSceneMode.Single);
             yield return null;

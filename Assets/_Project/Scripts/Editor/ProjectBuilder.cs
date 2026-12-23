@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
@@ -35,6 +36,7 @@ namespace Game.Editor
         public static void BuildAll()
         {
             EnsureFolders();
+            CarLayers.ApplyCollisionMatrix();
             ImportTmpEssentials();
             var input = BuildInputActions();
             var config = BuildDefaultCarConfig();
@@ -42,12 +44,35 @@ namespace Game.Editor
             var wallMaterial = CreateMaterial("Wall", new Color(0.85f, 0.5f, 0.1f), 0.1f);
             var lineMaterial = CreateMaterial("StartLine", Color.white, 0.1f);
             var groundMaterial = CreateMaterial("Ground", new Color(0.05f, 0.05f, 0.06f), 0.1f);
-            var carPrefab = BuildCarPrefab(config, input);
-            BuildRaceScene(carPrefab, input, roadMaterial, wallMaterial, lineMaterial, groundMaterial);
+            var carPrefab = BuildCarPrefab(config, input, "sedan-sports", "Car_Player", true);
+            var opponentPrefabs = BuildOpponentPrefabs(config);
+            BuildRaceScene(carPrefab, opponentPrefabs, input, roadMaterial, wallMaterial, lineMaterial, groundMaterial);
             BuildMenuScene();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("BUILD_ALL_DONE");
+        }
+
+        [MenuItem("Tools/Game/Build Windows Player")]
+        public static void BuildWindowsPlayer()
+        {
+            var scenes = new List<string>();
+            foreach (var scene in EditorBuildSettings.scenes)
+            {
+                if (scene.enabled) scenes.Add(scene.path);
+            }
+
+            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "../Build/NightCityRace.exe"));
+            Directory.CreateDirectory(Path.GetDirectoryName(output) ?? output);
+            var options = new BuildPlayerOptions
+            {
+                scenes = scenes.ToArray(),
+                locationPathName = output,
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.None
+            };
+            var report = BuildPipeline.BuildPlayer(options);
+            Debug.Log($"BUILD_PLAYER result={report.summary.result} size={report.summary.totalSize} path={output}");
         }
 
         private static void EnsureFolders()
@@ -261,16 +286,16 @@ namespace Game.Editor
             return material;
         }
 
-        private static GameObject BuildCarPrefab(CarConfig config, InputActionAsset input)
+        private static GameObject BuildCarPrefab(CarConfig config, InputActionAsset input, string modelName, string prefabName, bool withInput)
         {
-            var model = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Art/Cars/KenneyCarKit/sedan-sports.fbx");
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Art/Cars/KenneyCarKit/" + modelName + ".fbx");
             if (model == null)
             {
-                Debug.LogError("BUILD_ERROR: модель машины не найдена");
+                Debug.LogError("BUILD_ERROR: модель машины не найдена: " + modelName);
                 return null;
             }
 
-            var root = new GameObject("Car_Player");
+            var root = new GameObject(prefabName) { layer = CarLayers.Body };
             var body = root.AddComponent<Rigidbody>();
             body.interpolation = RigidbodyInterpolation.Interpolate;
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
@@ -287,8 +312,9 @@ namespace Game.Editor
                 var wheel = visual.transform.Find(wheelNames[i]);
                 if (wheel == null)
                 {
-                    Debug.LogError("BUILD_ERROR: колесо не найдено: " + wheelNames[i]);
-                    continue;
+                    Debug.LogError("BUILD_ERROR: колесо не найдено: " + wheelNames[i] + " в модели " + modelName);
+                    Object.DestroyImmediate(root);
+                    return null;
                 }
                 wheel.SetParent(root.transform, true);
                 wheelVisuals[i] = wheel;
@@ -307,7 +333,7 @@ namespace Game.Editor
             {
                 if (wheelVisuals[i] == null) continue;
                 Vector3 center = wheelVisuals[i].position;
-                var go = new GameObject("WheelCollider_" + wheelNames[i]);
+                var go = new GameObject("WheelCollider_" + wheelNames[i]) { layer = CarLayers.Wheel };
                 go.transform.SetParent(root.transform, false);
                 go.transform.localPosition = new Vector3(center.x, colliderY, center.z);
                 var wheelCollider = go.AddComponent<WheelCollider>();
@@ -318,8 +344,7 @@ namespace Game.Editor
             }
 
             var box = root.AddComponent<BoxCollider>();
-            box.size = new Vector3(1.85f, 0.9f, 3.7f);
-            box.center = new Vector3(0f, 0.95f, 0f);
+            FitBodyCollider(box, visual);
 
             var controller = root.AddComponent<WheelColliderCarController>();
             var so = new SerializedObject(controller);
@@ -335,21 +360,62 @@ namespace Game.Editor
             so.FindProperty("visualRearRight").objectReferenceValue = wheelVisuals[3];
             so.ApplyModifiedPropertiesWithoutUndo();
 
-            var carInput = root.AddComponent<CarInput>();
-            var inputSo = new SerializedObject(carInput);
-            inputSo.FindProperty("actions").objectReferenceValue = input;
-            inputSo.ApplyModifiedPropertiesWithoutUndo();
+            if (withInput)
+            {
+                var carInput = root.AddComponent<CarInput>();
+                var inputSo = new SerializedObject(carInput);
+                inputSo.FindProperty("actions").objectReferenceValue = input;
+                inputSo.ApplyModifiedPropertiesWithoutUndo();
+            }
 
             root.AddComponent<LapTracker>();
 
-            string path = PrefabsFolder + "/Car_Player.prefab";
+            string path = PrefabsFolder + "/" + prefabName + ".prefab";
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
             Object.DestroyImmediate(root);
             return prefab;
         }
 
+        // Префабы соперников: разные модели набора, без ввода игрока.
+        private static GameObject[] BuildOpponentPrefabs(CarConfig config)
+        {
+            string[] models = { "race", "hatchback-sports", "sedan", "suv-luxury", "race-future" };
+            var prefabs = new List<GameObject>();
+            foreach (string model in models)
+            {
+                var prefab = BuildCarPrefab(config, null, model, "Car_Opponent_" + model, false);
+                if (prefab != null) prefabs.Add(prefab);
+            }
+            if (prefabs.Count == 0) Debug.LogWarning("BUILD_WARN: не собран ни один префаб соперника");
+            return prefabs.ToArray();
+        }
+
+        // Габариты кузова по визуальной модели: колёса уже перенесены в корень и в расчёт не входят.
+        private static void FitBodyCollider(BoxCollider box, GameObject visual)
+        {
+            var renderers = visual.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0)
+            {
+                box.size = new Vector3(1.85f, 0.9f, 3.7f);
+                box.center = new Vector3(0f, 0.95f, 0f);
+                return;
+            }
+
+            var bounds = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++) bounds.Encapsulate(renderers[i].bounds);
+
+            // Границы в мировых координатах; корень префаба стоит в начале координат без поворота.
+            // Низ коллайдера — не ниже 0,5 м: на такой высоте удар колеса о кузов другой машины
+            // даёт горизонтальный контакт, и машины не заезжают друг на друга.
+            float bottom = Mathf.Max(0.5f, bounds.min.y);
+            box.size = new Vector3(bounds.size.x * 0.95f, Mathf.Max(0.5f, bounds.max.y - bottom), bounds.size.z * 0.97f);
+            box.center = new Vector3(bounds.center.x, (bounds.max.y + bottom) * 0.5f, bounds.center.z);
+            Debug.Log($"BUILD_CAR_BOUNDS model={visual.name} size={box.size} center={box.center}");
+        }
+
         private static void BuildRaceScene(
             GameObject carPrefab,
+            GameObject[] opponentPrefabs,
             InputActionAsset inputActions,
             Material roadMaterial,
             Material wallMaterial,
@@ -422,6 +488,9 @@ namespace Game.Editor
             aim.TargetOffset = new Vector3(0f, 1.0f, 0f);
             aim.Damping = new Vector2(0.3f, 0.3f);
 
+            // Соперник вплотную позади игрока не должен закрывать обзор.
+            cameraObject.AddComponent<ChaseCameraGuard>();
+
             cameraObject.transform.position = car.transform.position + car.transform.rotation * new Vector3(0f, 2.6f, -7.5f);
             cameraObject.transform.rotation = car.transform.rotation;
 
@@ -430,6 +499,12 @@ namespace Game.Editor
             var raceManager = raceObject.AddComponent<RaceManager>();
             var raceSo = new SerializedObject(raceManager);
             raceSo.FindProperty("actions").objectReferenceValue = inputActions;
+            var opponents = raceSo.FindProperty("opponentPrefabs");
+            opponents.arraySize = opponentPrefabs.Length;
+            for (int i = 0; i < opponentPrefabs.Length; i++)
+            {
+                opponents.GetArrayElementAtIndex(i).objectReferenceValue = opponentPrefabs[i];
+            }
             raceSo.ApplyModifiedPropertiesWithoutUndo();
             new GameObject("HUD").AddComponent<HudView>();
 

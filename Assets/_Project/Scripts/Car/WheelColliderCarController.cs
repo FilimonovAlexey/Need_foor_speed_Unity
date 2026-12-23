@@ -361,21 +361,32 @@ namespace Game.Car
 
         public void ResetTo(Transform pose)
         {
-            if (pose == null || body == null) return;
+            if (pose == null) return;
+            ResetTo(pose.position, pose.rotation);
+        }
+
+        public void ResetTo(Vector3 position, Quaternion rotation)
+        {
+            if (body == null) return;
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
-            transform.SetPositionAndRotation(pose.position, pose.rotation);
+            transform.SetPositionAndRotation(position, rotation);
             _gear = 1;
             _rpm = config != null ? config.idleRpm : 0f;
             _shiftTimer = 0f;
             _steerAngle = 0f;
             _reverseTimer = 0f;
-            foreach (var wheel in _allWheels)
+            // Метод может быть вызван до Awake контроллера — тогда колёса ещё не собраны.
+            if (_allWheels != null)
             {
-                wheel.motorTorque = 0f;
-                wheel.brakeTorque = 0f;
-                wheel.steerAngle = 0f;
-                wheel.rotationSpeed = 0f;
+                foreach (var wheel in _allWheels)
+                {
+                    if (wheel == null) continue;
+                    wheel.motorTorque = 0f;
+                    wheel.brakeTorque = 0f;
+                    wheel.steerAngle = 0f;
+                    wheel.rotationSpeed = 0f;
+                }
             }
             Physics.SyncTransforms();
         }

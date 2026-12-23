@@ -1,7 +1,10 @@
+using System.IO;
 using Game.Car;
+using Game.Race;
 using Game.Track;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -54,6 +57,69 @@ namespace Game.Tests
             {
                 Assert.That(collider.radius, Is.EqualTo(0.45f).Within(0.01f));
                 Assert.That(collider.transform.localPosition.y, Is.GreaterThan(0.45f));
+            }
+        }
+
+        [Test]
+        public void RaceScene_HasOpponentPrefabs()
+        {
+            var scene = EditorSceneManager.OpenScene("Assets/_Project/Scenes/Race.unity", OpenSceneMode.Single);
+            RaceManager race = null;
+            foreach (var candidate in Object.FindObjectsByType<RaceManager>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (candidate.gameObject.scene == scene) race = candidate;
+            }
+            Assert.That(race, Is.Not.Null, "В сцене гонки нет менеджера гонки");
+
+            var prefabs = new SerializedObject(race).FindProperty("opponentPrefabs");
+            Assert.That(prefabs.arraySize, Is.GreaterThan(0), "В сцене гонки должны быть назначены префабы соперников");
+            for (int i = 0; i < prefabs.arraySize; i++)
+            {
+                var prefab = prefabs.GetArrayElementAtIndex(i).objectReferenceValue as GameObject;
+                Assert.That(prefab, Is.Not.Null, $"Префаб соперника {i} не назначен");
+                Assert.That(prefab.GetComponent<WheelColliderCarController>(), Is.Not.Null, prefab.name);
+                Assert.That(prefab.GetComponent<LapTracker>(), Is.Not.Null, prefab.name);
+                Assert.That(prefab.GetComponent<CarInput>(), Is.Null, "В префабе соперника не должно быть ввода игрока: " + prefab.name);
+            }
+        }
+
+        [Test]
+        public void OpponentPrefabs_HaveControllerWithAllReferences()
+        {
+            string[] guids = AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/_Project/Prefabs" });
+            int checkedCount = 0;
+            foreach (string guid in guids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (!Path.GetFileName(path).StartsWith("Car_Opponent_")) continue;
+                checkedCount++;
+
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                var controller = prefab.GetComponent<WheelColliderCarController>();
+                Assert.That(controller, Is.Not.Null, path);
+                var so = new SerializedObject(controller);
+                string[] names =
+                {
+                    "config", "body",
+                    "wheelFrontLeft", "wheelFrontRight", "wheelRearLeft", "wheelRearRight",
+                    "visualFrontLeft", "visualFrontRight", "visualRearLeft", "visualRearRight"
+                };
+                foreach (string name in names)
+                {
+                    Assert.That(so.FindProperty(name).objectReferenceValue, Is.Not.Null, $"{path}: {name}");
+                }
+            }
+            Assert.That(checkedCount, Is.GreaterThan(0), "Не найдено ни одного префаба соперника");
+        }
+
+        [Test]
+        public void CarPrefab_UsesCarLayers()
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Car_Player.prefab");
+            Assert.That(prefab.layer, Is.EqualTo(CarLayers.Body), "Кузов машины должен быть на слое кузовов");
+            foreach (var collider in prefab.GetComponentsInChildren<WheelCollider>())
+            {
+                Assert.That(collider.gameObject.layer, Is.EqualTo(CarLayers.Wheel), collider.name);
             }
         }
 

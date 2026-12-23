@@ -212,12 +212,13 @@ namespace Game.UI
             }
 
             bool finished = _race.State == RaceState.Finished;
-            if (finished && !_resultsPanel.activeSelf)
+            if (finished)
             {
+                // Таблица обновляется, пока соперники финишируют после игрока.
                 _resultsText.text = BuildResultsText();
-                _resultsPanel.SetActive(true);
+                if (!_resultsPanel.activeSelf) _resultsPanel.SetActive(true);
             }
-            else if (!finished && _resultsPanel.activeSelf)
+            else if (_resultsPanel.activeSelf)
             {
                 _resultsPanel.SetActive(false);
             }

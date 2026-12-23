@@ -7,7 +7,7 @@ namespace Game.AI
     /// <summary>
     /// Простой водитель: держится осевой линии трассы и сбрасывает скорость перед поворотами.
     /// Руль — по схеме Стэнли: упреждение по кривизне, ошибка курса и боковое смещение.
-    /// Используется в тестах, а в этапе 3 станет основой ИИ-соперников.
+    /// Используется в тестах и как основа ИИ-соперников.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     public class AutopilotDriver : MonoBehaviour
@@ -39,9 +39,41 @@ namespace Game.AI
         public float LateralOffset { get; private set; }
         public float HeadingErrorDeg { get; private set; }
 
-        public void SetTrack(TrackPath value) => track = value;
+        protected ICarController Car => _car;
+        protected float Speed => _body != null ? _body.linearVelocity.magnitude : 0f;
+        protected float CurrentProgress { get; private set; }
+        protected int CurrentIndex { get; private set; }
 
+        public TrackPath Track => track;
+        public void SetTrack(TrackPath value) => track = value;
         public void SetMaxSpeedKmh(float value) => maxSpeedKmh = value;
+        public void SetLateralAcceleration(float value) => lateralAcceleration = value;
+
+        /// <summary>Разрешено ли управлять машиной. Соперник до старта держит ручной тормоз.</summary>
+        protected virtual bool CanDrive => true;
+
+        /// <summary>Отъехать назад на указанное время (объезд препятствия).</summary>
+        protected void RequestReverse(float seconds)
+        {
+            _stuckTimer = 0f;
+            _reverseTimer = Mathf.Max(_reverseTimer, seconds);
+        }
+
+        /// <summary>Желаемое смещение от осевой линии вправо в метрах (для объезда).</summary>
+        protected virtual float TargetLateralOffset => 0f;
+
+        /// <summary>Позволяет изменить целевую скорость (например, из-за машины впереди).</summary>
+        protected virtual float AdjustTargetSpeed(float targetSpeed) => targetSpeed;
+
+        /// <summary>Вызывается каждый физический шаг перед расчётом управления.</summary>
+        protected virtual void OnFixedUpdate(float dt) { }
+
+        // Кривизна траектории при смещении от осевой линии: k' = k / (1 + k·o), где o — смещение вправо.
+        // Ближе к внутренней стене поворот круче, поэтому скорость там должна быть ниже.
+        private static float CurvatureAtOffset(float curvature, float lateralOffset)
+        {
+            return curvature / Mathf.Max(0.3f, 1f + curvature * lateralOffset);
+        }
 
         private void Awake()
         {
@@ -53,10 +85,24 @@ namespace Game.AI
         {
             if (track == null || track.Count == 0 || _car == null || _body == null) return;
 
+            if (!CanDrive)
+            {
+                Steer = 0f;
+                Throttle = 0f;
+                Brake = 0f;
+                TargetSpeedKmh = 0f;
+                _car.SetInput(0f, 0f, 0f, true, false);
+                return;
+            }
+
             float dt = Time.fixedDeltaTime;
-            float speed = _body.linearVelocity.magnitude;
+            OnFixedUpdate(dt);
+
+            float speed = Speed;
             float progress = track.GetProgress(transform.position, ref _hint);
             int index = track.GetClosestIndex(transform.position, _hint);
+            CurrentProgress = progress;
+            CurrentIndex = index;
 
             // Руль по схеме Стэнли.
             Vector3 pathPoint = track.GetPoint(index);
@@ -75,10 +121,10 @@ namespace Game.AI
                 headingError = Mathf.Asin(Mathf.Clamp(sinHeading, -1f, 1f));
             }
 
-            float curvature = track.GetCurvature(track.GetIndexAtDistance(progress + speed * 0.25f));
+            float curvature = CurvatureAtOffset(track.GetCurvature(track.GetIndexAtDistance(progress + speed * 0.25f)), TargetLateralOffset);
             float delta = Mathf.Atan(_car.Wheelbase * curvature) * (1f + understeer * speed * speed)
                 - headingError
-                - Mathf.Atan(lateralGain * lateral / (speed + speedFloor));
+                - Mathf.Atan(lateralGain * (lateral - TargetLateralOffset) / (speed + speedFloor));
             // delta — в радианах, MaxSteerAngle — в градусах.
             float steer = Mathf.Clamp(delta * Mathf.Rad2Deg / Mathf.Max(1f, _car.MaxSteerAngle), -1f, 1f);
 
@@ -89,12 +135,13 @@ namespace Game.AI
             float targetSpeed = maxSpeedKmh / 3.6f;
             for (float d = 0f; d <= brakeLookAhead; d += brakeLookAheadStep)
             {
-                float k = Mathf.Abs(track.GetCurvature(track.GetIndexAtDistance(progress + d)));
+                float k = Mathf.Abs(CurvatureAtOffset(track.GetCurvature(track.GetIndexAtDistance(progress + d)), TargetLateralOffset));
                 if (k < 1e-4f) continue;
                 float cornerSpeed = Mathf.Sqrt(lateralAcceleration / k);
                 float allowed = Mathf.Sqrt(cornerSpeed * cornerSpeed + 2f * brakingDeceleration * d);
                 targetSpeed = Mathf.Min(targetSpeed, allowed);
             }
+            targetSpeed = AdjustTargetSpeed(targetSpeed);
 
             float throttle = 0f;
             float brake = 0f;
@@ -106,11 +153,11 @@ namespace Game.AI
             Brake = brake;
             TargetSpeedKmh = targetSpeed * 3.6f;
 
-            // Застрял — отъезжаем назад. При движении назад тот же руль разворачивает нос в нужную сторону.
+            // Застрял — отъезжаем назад с обратным рулём: так нос разворачивается к трассе, а не в стену.
             if (_reverseTimer > 0f)
             {
                 _reverseTimer -= dt;
-                _car.SetInput(0f, 1f, steer, false, false);
+                _car.SetInput(0f, 1f, -steer, false, false);
                 return;
             }
 

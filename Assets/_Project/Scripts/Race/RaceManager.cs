@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Game.AI;
 using Game.Car;
 using Game.Core;
 using Game.Track;
@@ -35,8 +36,10 @@ namespace Game.Race
     public class RaceManager : MonoBehaviour
     {
         [SerializeField] private InputActionAsset actions;
+        [SerializeField] private GameObject[] opponentPrefabs;
         [SerializeField] private string menuSceneName = "Menu";
         [SerializeField] private float goBannerSeconds = 1.5f;
+        [SerializeField] private string[] opponentNames = { "Рэй", "Ника", "Тень", "Вектор", "Искра", "Торпеда", "Блик" };
 
         private readonly List<Racer> _racers = new List<Racer>();
         private readonly List<Racer> _sorted = new List<Racer>();
@@ -59,6 +62,7 @@ namespace Game.Race
         {
             TotalLaps = Mathf.Max(1, GameSettings.Laps);
             CountdownRemaining = Mathf.Max(0.1f, GameSettings.CountdownSeconds);
+            SpawnOpponents();
             CollectRacers();
         }
 
@@ -83,15 +87,56 @@ namespace Game.Race
             TogglePause();
         }
 
+        // Соперники создаются на стартовой решётке, игрок стартует последним.
+        private void SpawnOpponents()
+        {
+            int count = Mathf.Clamp(GameSettings.Opponents, 0, 7);
+            var track = FindAnyObjectByType<TrackPath>();
+            if (count == 0 || opponentPrefabs == null || opponentPrefabs.Length == 0 || track == null) return;
+            var grid = track.transform.Find("StartGrid");
+            if (grid == null) return;
+
+            var player = FindAnyObjectByType<CarInput>();
+            int checkpoints = FindObjectsByType<Checkpoint>(FindObjectsSortMode.None).Length;
+            for (int i = 0; i < count; i++)
+            {
+                var slot = grid.Find("GridSlot_" + i);
+                var prefab = opponentPrefabs[i % opponentPrefabs.Length];
+                if (slot == null || prefab == null) break;
+
+                var car = Instantiate(prefab, slot.position + Vector3.up * 0.05f, slot.rotation);
+                car.name = "Opponent_" + i;
+                var input = car.GetComponent<CarInput>();
+                if (input != null) DestroyImmediate(input);
+                car.GetComponent<LapTracker>().SetTrack(track, checkpoints);
+
+                var driver = car.AddComponent<AIDriver>();
+                driver.SetTrack(track);
+                float skill = 1f + UnityEngine.Random.Range(-0.04f, 0.04f);
+                driver.Configure(this, opponentNames[i % opponentNames.Length], skill, GameSettings.Difficulty);
+            }
+
+            var playerSlot = grid.Find("GridSlot_" + count);
+            if (player != null && playerSlot != null)
+            {
+                // Перенос машины игрока на своё место решётки — через контроллер, чтобы сбросить скорости.
+                var playerCar = player.GetComponent<WheelColliderCarController>();
+                if (playerCar != null) playerCar.ResetTo(playerSlot.position + Vector3.up * 0.05f, playerSlot.rotation);
+                else player.transform.SetPositionAndRotation(playerSlot.position + Vector3.up * 0.05f, playerSlot.rotation);
+                player.SetResetPose(playerSlot);
+            }
+        }
+
         private void CollectRacers()
         {
             _racers.Clear();
             foreach (var tracker in FindObjectsByType<LapTracker>(FindObjectsSortMode.None))
             {
                 var input = tracker.GetComponent<CarInput>();
+                var ai = tracker.GetComponent<AIDriver>();
                 var racer = new Racer
                 {
-                    Name = input != null ? "Игрок" : tracker.gameObject.name,
+                    Name = input != null ? "Игрок" : (ai != null ? ai.DriverName : tracker.gameObject.name),
                     Tracker = tracker,
                     Car = tracker.GetComponent<ICarController>(),
                     Input = input,
@@ -132,6 +177,8 @@ namespace Game.Race
                     break;
 
                 case RaceState.Finished:
+                    // Время продолжает идти: соперники финишируют позже игрока.
+                    RaceTime += Time.deltaTime;
                     UpdatePositions();
                     break;
             }
