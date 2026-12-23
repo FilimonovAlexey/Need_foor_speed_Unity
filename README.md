@@ -13,6 +13,12 @@
 - **Git + Git LFS**, публичный репозиторий на GitHub, служебные папки Unity исключены из коммитов.
 - **MCP-сервер `unity`** в MiniMax Code (запускает `unity mcp`).
 
+## Состояние разработки
+
+- Этап 1 сделан: трасса из примитивов, контроллер машины на WheelCollider, ввод, камера погони, чекпоинты и круги.
+- Сцена гонки: `Assets/_Project/Scenes/Race.unity`. Тесты: `Assets/_Project/Tests`.
+- Скриншоты этапов: `docs/screenshots/`.
+
 ## Требования
 
 - Windows 10/11 x64.
